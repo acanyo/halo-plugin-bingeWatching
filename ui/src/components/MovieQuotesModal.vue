@@ -1,6 +1,12 @@
 <script lang="ts" setup>
-import { Toast, VButton, VModal } from "@halo-dev/components";
-import { ref, watch, computed } from "vue";
+import {
+  IconClose,
+  Toast,
+  VButton,
+  VModal,
+  VSpace,
+} from "@halo-dev/components";
+import { ref, watch } from "vue";
 import { handsomeMovieApi } from "@/api";
 import type { HandsomeMovie } from "@/api/generated";
 
@@ -17,24 +23,21 @@ const emit = defineEmits<{
 const classicLines = ref<string[]>([]);
 const loading = ref(false);
 
-const isVisible = computed({
-  get: () => props.visible,
-  set: (value) => emit("update:visible", value)
-});
-
 watch(
-  () => props.movie,
-  (movie) => {
-    if (movie) {
-      classicLines.value = movie.spec.classicLines || [];
+  () => [props.visible, props.movie] as const,
+  ([visible, movie]) => {
+    if (visible && movie) {
+      classicLines.value = [...(movie.spec.classicLines || [])];
     }
   },
-  { immediate: true }
+  { immediate: true },
 );
 
-const handleClose = () => {
-  isVisible.value = false;
-  emit("close");
+const onVisibleChange = (visible: boolean) => {
+  emit("update:visible", visible);
+  if (!visible) {
+    emit("close");
+  }
 };
 
 const handleAddLine = () => {
@@ -49,14 +52,22 @@ const handleRemoveLine = (index: number) => {
 
 const handleSave = async () => {
   if (!props.movie) return;
-  
+
   try {
     loading.value = true;
-    const updatedMovie = { ...props.movie };
-    updatedMovie.spec.classicLines = classicLines.value.filter(line => line.trim() !== "");
-    await handsomeMovieApi.updateHandsomeMovie(updatedMovie.metadata.name, updatedMovie);
+    const updatedMovie: HandsomeMovie = {
+      ...props.movie,
+      spec: {
+        ...props.movie.spec,
+        classicLines: classicLines.value.filter((line) => line.trim() !== ""),
+      },
+    };
+    await handsomeMovieApi.updateHandsomeMovie(
+      updatedMovie.metadata.name,
+      updatedMovie,
+    );
     Toast.success("保存成功");
-    handleClose();
+    onVisibleChange(false);
   } catch (error) {
     console.error("保存经典台词失败:", error);
     Toast.error("保存失败");
@@ -68,71 +79,140 @@ const handleSave = async () => {
 
 <template>
   <VModal
-    v-model:visible="isVisible"
-    :title="'经典台词'"
+    :visible="visible"
+    title="经典台词"
     :width="600"
-    @close="handleClose"
+    @update:visible="onVisibleChange"
   >
-    <div class="p-4">
-      <FormKit
-        type="form"
-        :actions="false"
-        @submit="handleSave"
-      >
-        <div class="space-y-4">
-          <div class="flex justify-between items-center">
-            <label class="text-sm font-medium text-gray-700">经典台词</label>
+    <div class="bw-quotes-body">
+      <FormKit type="form" :actions="false" @submit="handleSave">
+        <div class="bw-quotes-section">
+          <div class="bw-quotes-header">
+            <label class="bw-quotes-label">经典台词</label>
             <VButton
-              type="secondary"
+              color="neutral"
+              variant="solid"
               size="sm"
-              @click="handleAddLine"
               :disabled="classicLines.length >= 10"
+              @click="handleAddLine"
             >
               添加台词
             </VButton>
           </div>
-          <div class="space-y-2">
+          <div class="bw-quotes-list">
             <div
-              v-for="(line, index) in classicLines"
+              v-for="(_, index) in classicLines"
               :key="index"
-              class="flex items-center gap-2"
+              class="bw-quotes-row"
             >
-              <FormKit
-                type="text"
-                v-model="classicLines[index]"
-                :name="`classicLines.${index}`"
-                :label="`台词 ${index + 1}`"
-                validation="required"
-                validation-label="台词内容"
-              />
+              <div class="bw-quotes-input">
+                <FormKit
+                  v-model="classicLines[index]"
+                  type="text"
+                  :name="`classicLines.${index}`"
+                  :label="`台词 ${index + 1}`"
+                  validation="required"
+                  validation-label="台词内容"
+                />
+              </div>
               <button
                 type="button"
-                class="p-1 text-gray-500 hover:text-gray-700"
+                class="bw-quotes-remove"
+                aria-label="删除台词"
                 @click="handleRemoveLine(index)"
               >
-                <IconParkClose class="h-4 w-4" />
+                <IconClose class="bw-quotes-remove-icon" />
               </button>
             </div>
           </div>
-          <p class="text-sm text-gray-500">最多添加10条经典台词</p>
-        </div>
-
-        <div class="flex justify-end gap-2 mt-4">
-          <VButton
-            type="secondary"
-            @click="handleClose"
-          >
-            取消
-          </VButton>
-          <VButton
-            type="primary"
-            :loading="loading"
-            @click="handleSave"
-          >
-            保存
-          </VButton>
+          <p class="bw-quotes-hint">最多添加10条经典台词</p>
         </div>
       </FormKit>
     </div>
+
+    <template #footer>
+      <VSpace>
+        <VButton color="default" @click="onVisibleChange(false)">
+          取消
+        </VButton>
+        <VButton color="primary" :loading="loading" @click="handleSave">
+          保存
+        </VButton>
+      </VSpace>
+    </template>
   </VModal>
-</template> 
+</template>
+
+<style scoped>
+@layer halo-plugins.bingeWatching {
+  .bw-quotes-body {
+    padding: 0.25rem 0;
+  }
+
+  .bw-quotes-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .bw-quotes-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bw-quotes-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--ui-color-foreground);
+  }
+
+  .bw-quotes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .bw-quotes-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .bw-quotes-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .bw-quotes-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.375rem;
+    border: none;
+    border-radius: var(--ui-radius, 6px);
+    background: transparent;
+    color: var(--ui-color-foreground-muted);
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .bw-quotes-remove:hover {
+    background-color: var(--ui-color-surface-subtle);
+    color: var(--ui-color-danger);
+  }
+
+  .bw-quotes-remove-icon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .bw-quotes-hint {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--ui-color-foreground-muted);
+  }
+}
+</style>

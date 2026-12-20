@@ -8,104 +8,171 @@ import {
   VButton,
   VCard,
   VEmpty,
+  VFilterDropdown,
   VLoading,
   VPageHeader,
   VPagination,
-  VSpace
+  VSpace,
 } from "@halo-dev/components";
-import {useQuery} from "@tanstack/vue-query";
-import {computed, onMounted, ref, watch} from "vue";
-import {useRouteQuery} from "@vueuse/router";
+import type { FilterDropdownOption } from "@halo-dev/components";
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import MovieEditingModal from "@/components/MovieEditingModal.vue";
 import MovieSyncModal from "@/components/MovieSyncModal.vue";
 import MovieQuotesModal from "@/components/MovieQuotesModal.vue";
-import {handsomeMovieApi} from "@/api";
-import type {HandsomeMovie, HandsomeMovieList} from "@/api/generated";
-import IconParkMovie from '~icons/icon-park-outline/movie';
-import IconParkEdit from '~icons/icon-park-outline/edit';
-import IconParkMessage from '~icons/icon-park-outline/message';
-import IconParkHelp from '~icons/icon-park-outline/help';
-import IconParkPlus from '~icons/icon-park-outline/plus';
-import IconParkMinus from '~icons/icon-park-outline/minus';
+import { handsomeMovieApi } from "@/api";
+import type { HandsomeMovie, HandsomeMovieList } from "@/api/generated";
+import IconParkMovie from "~icons/icon-park-outline/movie";
+import IconParkEdit from "~icons/icon-park-outline/edit";
+import IconParkMessage from "~icons/icon-park-outline/message";
+import IconParkHelp from "~icons/icon-park-outline/help";
+import IconParkPlus from "~icons/icon-park-outline/plus";
+import IconParkMinus from "~icons/icon-park-outline/minus";
 
 defineOptions({
   name: "MovieView",
 });
 
+const route = useRoute();
+const router = useRouter();
+
+function parsePositiveInt(value: unknown, fallback: number): number {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseQueryString(value: unknown): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === "string" && raw.length > 0 ? raw : undefined;
+}
+
+function updateQuery(patch: Record<string, string | undefined>) {
+  const nextQuery: Record<string, string | (string | null)[] | null> = {
+    ...route.query,
+  };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined || value === "") {
+      delete nextQuery[key];
+    } else {
+      nextQuery[key] = value;
+    }
+  }
+  router.replace({ query: nextQuery });
+}
+
+const page = computed<number>({
+  get: () => parsePositiveInt(route.query.page, 1),
+  set: (value) => updateQuery({ page: String(value) }),
+});
+
+const size = computed<number>({
+  get: () => parsePositiveInt(route.query.size, 20),
+  set: (value) => updateQuery({ size: String(value) }),
+});
+
+const selectedSort = computed<string | undefined>({
+  get: () => parseQueryString(route.query.sort),
+  set: (value) => updateQuery({ sort: value, page: "1" }),
+});
+
+const selectedType = computed<string | undefined>({
+  get: () => parseQueryString(route.query.status),
+  set: (value) => updateQuery({ status: value, page: "1" }),
+});
+
+const keyword = computed<string>({
+  get: () => parseQueryString(route.query.keyword) ?? "",
+  set: (value) => updateQuery({ keyword: value || undefined, page: "1" }),
+});
+
 const selectedMovie = ref<HandsomeMovie | undefined>();
 const selectedMovies = ref<string[]>([]);
 const checkedAll = ref(false);
-const selectedSort = useRouteQuery<string | undefined>("sort");
-const selectedType = useRouteQuery<string | undefined>("status");
-const movieStatus = ref<{ label: string; value: string | undefined; }[]>([
-  { label: "全部", value: undefined },
+
+const movieStatusOptions: FilterDropdownOption[] = [
   { label: "观看中", value: "观看中" },
   { label: "完结", value: "完结" },
   { label: "弃坑", value: "弃坑" },
-]);
+];
 
-const page = useRouteQuery<number>("page", 1, {
-  transform: Number,
-});
-const size = useRouteQuery<number>("size", 20, {
-  transform: Number,
-});
-const keyword = useRouteQuery<string>("keyword", "");
-const searchText = ref("");
+const sortOptions: FilterDropdownOption[] = [
+  { label: "更新集数从大到小", value: "spec.newSeen,desc" },
+  { label: "较近创建", value: "metadata.creationTimestamp,desc" },
+  { label: "较早创建", value: "metadata.creationTimestamp,asc" },
+];
+
+const searchText = ref(keyword.value);
+const movies = ref<HandsomeMovieList>();
 const total = ref(0);
+const isLoading = ref(true);
+const isFetching = ref(false);
 const editingModal = ref(false);
 const syncModal = ref(false);
 const quotesModal = ref(false);
+let requestSequence = 0;
 
-watch(
-  () => [selectedSort.value, selectedType.value, keyword.value],
-  () => {
-    page.value = 1;
-  }
-);
+watch(keyword, (val) => {
+  searchText.value = val;
+});
 
 function handleClearFilters() {
-  selectedSort.value = undefined;
-  selectedType.value = undefined;
+  updateQuery({
+    sort: undefined,
+    status: undefined,
+    page: "1",
+  });
 }
 
 const hasFilters = computed(() => {
-  return selectedSort.value || selectedType.value;
+  return Boolean(selectedSort.value || selectedType.value);
 });
 
-const {
-  data: movies,
-  isLoading,
-  isFetching,
-  refetch,
-} = useQuery({
-  queryKey: ["movies", page, size, selectedSort, selectedType, keyword],
-  queryFn: async () => {
-    try {
-      const response = await handsomeMovieApi.listHandsomeMovies({
-        page: page.value,
-        size: size.value,
-        sort: selectedSort.value ? [selectedSort.value] : undefined,
-        type: selectedType.value,
-        keyword: keyword.value,
-      });
-      return response;
-    } catch (error) {
-      console.error("Failed to fetch Movies:", error);
-      Toast.error("获取海报墙信息列表失败");
-      return {
-        items: [],
-        total: 0,
-        page: page.value,
-        size: size.value
-      } as HandsomeMovieList;
-    }
-  },
-  keepPreviousData: true,
-  onSuccess: (data: HandsomeMovieList) => {
-    total.value = data.total;
+async function refetch() {
+  const seq = ++requestSequence;
+  isFetching.value = true;
+  if (!movies.value) {
+    isLoading.value = true;
   }
-});
+  try {
+    const response = await handsomeMovieApi.listHandsomeMovies({
+      page: page.value,
+      size: size.value,
+      sort: selectedSort.value ? [selectedSort.value] : undefined,
+      type: selectedType.value,
+      keyword: keyword.value || undefined,
+    });
+    if (seq !== requestSequence) return;
+    movies.value = response;
+    total.value = response.total ?? 0;
+  } catch (error) {
+    if (seq !== requestSequence) return;
+    console.error("Failed to fetch Movies:", error);
+    Toast.error("获取海报墙信息列表失败");
+    movies.value = {
+      items: [],
+      total: 0,
+      page: page.value,
+      size: size.value,
+    };
+    total.value = 0;
+  } finally {
+    if (seq === requestSequence) {
+      isLoading.value = false;
+      isFetching.value = false;
+    }
+  }
+}
+
+watch(
+  [page, size, selectedSort, selectedType, keyword],
+  () => {
+    selectedMovies.value = [];
+    checkedAll.value = false;
+    refetch();
+  },
+  { immediate: true },
+);
 
 const handleCheckAllChange = (e: Event) => {
   const { checked } = e.target as HTMLInputElement;
@@ -114,29 +181,27 @@ const handleCheckAllChange = (e: Event) => {
     selectedMovies.value =
       movies.value?.items.map((movie) => movie.metadata.name) || [];
   } else {
-    selectedMovies.value.length = 0;
+    selectedMovies.value = [];
   }
 };
 
 const handleDeleteInBatch = () => {
   Dialog.warning({
-    title: "是否确认删除所选的时间线？",
+    title: "是否确认删除所选的影视记录？",
     description: "删除之后将无法恢复。",
     confirmType: "danger",
     onConfirm: async () => {
       try {
-        const promises = selectedMovies.value.map((movie) => {
-          return handsomeMovieApi.deleteHandsomeMovie(movie);
-        });
-        if (promises) {
-          await Promise.all(promises);
-        }
-        selectedMovies.value.length = 0;
+        const promises = selectedMovies.value.map((movie) =>
+          handsomeMovieApi.deleteHandsomeMovie(movie),
+        );
+        await Promise.all(promises);
+        selectedMovies.value = [];
         checkedAll.value = false;
         Toast.success("删除成功");
-        refetch();
       } catch (e) {
         console.error(e);
+        Toast.error("删除失败");
       } finally {
         refetch();
       }
@@ -150,7 +215,7 @@ function handleReset() {
 }
 
 function onKeywordChange() {
-  keyword.value = searchText.value;
+  keyword.value = searchText.value.trim();
 }
 
 const handleOpenCreateModal = () => {
@@ -192,17 +257,14 @@ const handleIncreaseSeen = async (movie: HandsomeMovie) => {
     const currentNewSeen = Number(movie.spec.newSeen) || 0;
     const newSeen = currentSeen + 1;
     const newNewSeen = currentNewSeen > 0 ? currentNewSeen - 1 : 0;
-    await handsomeMovieApi.updateHandsomeMovie(
-      movie.metadata.name,
-      {
-        ...movie,
-        spec: {
-          ...movie.spec,
-          seen: newSeen.toString(),
-          newSeen: newNewSeen.toString()
-        }
-      }
-    );
+    await handsomeMovieApi.updateHandsomeMovie(movie.metadata.name, {
+      ...movie,
+      spec: {
+        ...movie.spec,
+        seen: newSeen.toString(),
+        newSeen: newNewSeen.toString(),
+      },
+    });
     Toast.success("更新成功");
     refetch();
   } catch (error) {
@@ -221,17 +283,14 @@ const handleDecreaseSeen = async (movie: HandsomeMovie) => {
     }
     const newSeen = currentSeen - 1;
     const newNewSeen = currentNewSeen + 1;
-    await handsomeMovieApi.updateHandsomeMovie(
-      movie.metadata.name,
-      {
-        ...movie,
-        spec: {
-          ...movie.spec,
-          seen: newSeen.toString(),
-          newSeen: newNewSeen.toString()
-        }
-      }
-    );
+    await handsomeMovieApi.updateHandsomeMovie(movie.metadata.name, {
+      ...movie,
+      spec: {
+        ...movie.spec,
+        seen: newSeen.toString(),
+        newSeen: newNewSeen.toString(),
+      },
+    });
     Toast.success("更新成功");
     refetch();
   } catch (error) {
@@ -239,10 +298,6 @@ const handleDecreaseSeen = async (movie: HandsomeMovie) => {
     Toast.error("更新失败");
   }
 };
-
-onMounted(() => {
-  // No need to fetch movie status as it's no longer fetched
-});
 </script>
 
 <template>
@@ -251,10 +306,7 @@ onMounted(() => {
     :movie="selectedMovie"
     @close="onEditingModalClose"
   />
-  <MovieSyncModal
-    v-model:visible="syncModal"
-    @close="onSyncModalClose"
-  />
+  <MovieSyncModal v-model:visible="syncModal" @close="onSyncModalClose" />
   <MovieQuotesModal
     v-model:visible="quotesModal"
     :movie="selectedMovie"
@@ -263,25 +315,19 @@ onMounted(() => {
 
   <VPageHeader title="影视管理">
     <template #icon>
-      <IconParkMovie />
+      <IconParkMovie class="bw-header-icon" />
     </template>
     <template #actions>
       <VSpace v-permission="['plugin:bingewatching:manage']">
-        <VButton
-          type="secondary"
-          @click="handleOpenSyncModal"
-        >
+        <VButton color="neutral" variant="solid" @click="handleOpenSyncModal">
           <template #icon>
-            <IconRefreshLine class="h-full w-full" />
+            <IconRefreshLine class="bw-btn-icon" />
           </template>
           同步影视
         </VButton>
-        <VButton
-          type="secondary"
-          @click="handleOpenCreateModal"
-        >
+        <VButton color="neutral" variant="solid" @click="handleOpenCreateModal">
           <template #icon>
-            <IconAddCircle class="h-full w-full" />
+            <IconAddCircle class="bw-btn-icon" />
           </template>
           新建
         </VButton>
@@ -289,90 +335,85 @@ onMounted(() => {
     </template>
   </VPageHeader>
 
-  <div class="m-0 md:m-4">
-    <VCard :body-class="['!p-0']">
+  <div class="bw-page">
+    <VCard flush>
       <template #header>
-        <div class="block w-full bg-gray-50 px-4 py-3">
-          <div class="relative flex flex-col flex-wrap items-start gap-4 sm:flex-row sm:items-center">
+        <div class="bw-toolbar">
+          <div class="bw-toolbar-inner">
             <div
               v-permission="['plugin:bingewatching:manage']"
-              class="hidden items-center sm:flex"
+              class="bw-checkbox-wrap"
             >
               <input
                 v-model="checkedAll"
+                class="bw-checkbox"
                 type="checkbox"
                 @change="handleCheckAllChange"
               />
             </div>
-            <div class="flex w-full flex-1 items-center sm:w-auto">
-              <FormKit
-                v-if="!selectedMovies.length"
-                v-model="searchText"
-                placeholder="输入关键词搜索"
-                type="text"
-                outer-class="!moments-p-0 moments-mr-2"
-                @keyup.enter="onKeywordChange"
-              >
-                <template v-if="keyword" #suffix>
-                  <div
-                    class="group flex h-full cursor-pointer items-center bg-white px-2 transition-all hover:bg-gray-50"
-                    @click="handleReset"
-                  >
-                    <IconCloseCircle
-                      class="h-4 w-4 text-gray-500 group-hover:text-gray-700"
-                    />
-                  </div>
-                </template>
-              </FormKit>
+
+            <div class="bw-toolbar-search">
+              <div v-if="!selectedMovies.length" class="bw-search-box">
+                <FormKit
+                  v-model="searchText"
+                  placeholder="输入关键词搜索"
+                  type="text"
+                  @keyup.enter="onKeywordChange"
+                >
+                  <template v-if="keyword" #suffix>
+                    <button
+                      type="button"
+                      class="bw-search-clear"
+                      aria-label="清空搜索"
+                      @click="handleReset"
+                    >
+                      <IconCloseCircle class="bw-icon-sm" />
+                    </button>
+                  </template>
+                </FormKit>
+              </div>
               <VSpace v-else v-permission="['plugin:bingewatching:manage']">
-                <VButton type="danger" @click="handleDeleteInBatch">
+                <VButton color="danger" @click="handleDeleteInBatch">
                   删除
                 </VButton>
               </VSpace>
             </div>
-            <VSpace spacing="lg" class="flex-wrap">
-              <FilterCleanButton
+
+            <VSpace spacing="md" wrap>
+              <VButton
                 v-if="hasFilters"
+                color="default"
+                variant="ghost"
+                size="sm"
                 @click="handleClearFilters"
-              />
-              <FilterDropdown
+              >
+                清除筛选
+              </VButton>
+              <VFilterDropdown
                 v-model="selectedType"
                 label="状态"
-                :items="movieStatus"
+                show-clear-option
+                clear-label="全部"
+                :options="movieStatusOptions"
               />
-              <FilterDropdown
+              <VFilterDropdown
                 v-model="selectedSort"
                 label="排序"
-                :items="[
-                  {
-                    label: '默认',
-                  },
-                  {
-                    label: '更新集数从大到小',
-                    value: 'spec.newSeen,desc',
-                  },
-                  {
-                    label: '较近创建',
-                    value: 'metadata.creationTimestamp,desc',
-                  },
-                  {
-                    label: '较早创建',
-                    value: 'metadata.creationTimestamp,asc',
-                  },
-                ]"
+                show-clear-option
+                clear-label="默认"
+                :options="sortOptions"
               />
-              <div class="flex flex-row gap-2">
-                <div
-                  class="group cursor-pointer rounded p-1 hover:bg-gray-200"
-                  @click="refetch()"
-                >
-                  <IconRefreshLine
-                    v-tooltip="'刷新'"
-                    :class="{ 'animate-spin text-gray-900': isFetching }"
-                    class="h-4 w-4 text-gray-600 group-hover:text-gray-900"
-                  />
-                </div>
-              </div>
+              <button
+                type="button"
+                class="bw-refresh-btn"
+                aria-label="刷新"
+                @click="refetch()"
+              >
+                <IconRefreshLine
+                  v-tooltip="'刷新'"
+                  :class="['bw-icon-sm', { 'bw-spin': isFetching }]"
+                />
+              </button>
             </VSpace>
           </div>
         </div>
@@ -381,10 +422,7 @@ onMounted(() => {
       <VLoading v-if="isLoading" />
 
       <Transition v-else-if="!movies?.items.length" appear name="fade">
-        <VEmpty
-          title="暂无影视记录"
-          message="暂无影视记录"
-        >
+        <VEmpty title="暂无影视记录" message="暂无影视记录">
           <template #actions>
             <VSpace>
               <VButton @click="refetch()">刷新</VButton>
@@ -394,56 +432,58 @@ onMounted(() => {
       </Transition>
 
       <Transition v-else appear name="fade">
-        <div class="w-full relative overflow-x-auto">
-          <table class="w-full text-sm text-left text-gray-500 widefat">
-            <thead class="text-xs text-gray-700 uppercase bg-gray-50">
+        <div class="bw-table-wrap">
+          <table class="bw-table">
+            <thead>
               <tr>
                 <th
                   v-permission="['plugin:bingewatching:manage']"
                   scope="col"
-                  class="px-4 py-3"
+                  class="bw-th"
                 >
-                  <div class="w-max flex items-center"></div>
+                  <div class="bw-th-content" />
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">名称</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">名称</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">海报</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">海报</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">类型</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">类型</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">演员</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">演员</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">评分</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">评分</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">已看集数</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">已看集数</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center gap-1">
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content bw-th-help">
                     更新集数
                     <IconParkHelp
-                      v-tooltip="'基于更新周期自动计算影视已更新但未看的集数,当你手动更新集数时,会自动清零'"
-                      class="h-4 w-4 text-gray-400 cursor-help"
+                      v-tooltip="
+                        '基于更新周期自动计算影视已更新但未看的集数,当你手动更新集数时,会自动清零'
+                      "
+                      class="bw-help-icon"
                     />
                   </div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">更新周期</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">更新周期</div>
                 </th>
-                <th scope="col" class="px-4 py-3">
-                  <div class="w-max flex items-center">状态</div>
+                <th scope="col" class="bw-th">
+                  <div class="bw-th-content">状态</div>
                 </th>
                 <th
                   v-permission="['plugin:bingewatching:manage']"
                   scope="col"
-                  class="px-4 py-3"
+                  class="bw-th"
                 >
-                  <div class="w-max flex items-center"></div>
+                  <div class="bw-th-content" />
                 </th>
               </tr>
             </thead>
@@ -451,81 +491,98 @@ onMounted(() => {
               <tr
                 v-for="movie in movies.items"
                 :key="movie.metadata.name"
-                class="border-b last:border-none hover:bg-gray-100"
+                class="bw-row"
               >
-                <td class="px-4 py-4" v-permission="['plugin:bingewatching:manage']">
+                <td
+                  v-permission="['plugin:bingewatching:manage']"
+                  class="bw-td"
+                >
                   <input
                     v-model="selectedMovies"
                     :value="movie.metadata.name"
-                    class="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                    class="bw-checkbox"
                     name="movie-checkbox"
                     type="checkbox"
                   />
                 </td>
-                <td class="px-4 py-4">{{ movie.spec.vodName }}</td>
-                <td class="px-4 py-4 poster">
+                <td class="bw-td bw-td-name">{{ movie.spec.vodName }}</td>
+                <td class="bw-td bw-poster-cell">
                   <img
                     v-if="movie.spec.vodPic"
                     :src="movie.spec.vodPic"
                     :alt="movie.spec.vodName"
+                    class="bw-poster-img"
                     referrerpolicy="no-referrer"
                   />
                   <span v-else>-</span>
                 </td>
-                <td class="px-4 py-4 table-td">
-                  {{ movie.spec.typeName || '暂无类型' }}
+                <td class="bw-td bw-td-nowrap">
+                  {{ movie.spec.typeName || "暂无类型" }}
                 </td>
-                <td class="px-4 py-4 table-td">
+                <td class="bw-td bw-td-nowrap">
                   {{
                     movie.spec.vodActor && movie.spec.vodActor.length > 10
-                      ? movie.spec.vodActor.slice(0, 10) + '...'
-                      : movie.spec.vodActor || '暂无演员'
+                      ? movie.spec.vodActor.slice(0, 10) + "..."
+                      : movie.spec.vodActor || "暂无演员"
                   }}
                 </td>
-                <td class="px-4 py-4 table-td">
-                  {{ movie.spec.vodScore || '暂无评分' }}
+                <td class="bw-td bw-td-nowrap">
+                  {{ movie.spec.vodScore || "暂无评分" }}
                 </td>
-                <td class="px-4 py-4 table-td">
+                <td class="bw-td bw-td-nowrap">
                   {{ movie.spec.seen }}
                 </td>
-                <td class="px-4 py-4 table-td">
-                  <span class="text-yellow-likcc">{{ movie.spec.newSeen || '-' }}</span>
+                <td class="bw-td bw-td-nowrap">
+                  <span class="bw-new-seen">{{
+                    movie.spec.newSeen || "-"
+                  }}</span>
                 </td>
-                <td class="px-4 py-4 table-td">
+                <td class="bw-td bw-td-nowrap">
                   {{ movie.spec.updateCycle }}
                 </td>
-                <td class="px-4 py-4 table-td">
-                  {{ movie.spec.status || '暂无状态' }}
+                <td class="bw-td bw-td-nowrap">
+                  {{ movie.spec.status || "暂无状态" }}
                 </td>
-                <td class="px-4 py-4 table-td" v-permission="['plugin:bingewatching:manage']">
-                  <div class="flex items-center justify-end">
+                <td
+                  v-permission="['plugin:bingewatching:manage']"
+                  class="bw-td bw-td-nowrap"
+                >
+                  <div class="bw-row-actions">
                     <button
-                      class="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full"
-                      @click="handleDecreaseSeen(movie)"
                       v-tooltip="'减少已看集数'"
+                      type="button"
+                      class="bw-action-btn"
+                      aria-label="减少已看集数"
+                      @click="handleDecreaseSeen(movie)"
                     >
-                      <IconParkMinus class="h-4 w-4" />
+                      <IconParkMinus class="bw-icon-sm" />
                     </button>
                     <button
-                      class="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full"
-                      @click="handleIncreaseSeen(movie)"
                       v-tooltip="'增加已看集数'"
+                      type="button"
+                      class="bw-action-btn"
+                      aria-label="增加已看集数"
+                      @click="handleIncreaseSeen(movie)"
                     >
-                      <IconParkPlus class="h-4 w-4" />
+                      <IconParkPlus class="bw-icon-sm" />
                     </button>
                     <button
-                      class="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full"
-                      @click="handleOpenQuotesModal(movie)"
                       v-tooltip="'经典台词'"
+                      type="button"
+                      class="bw-action-btn"
+                      aria-label="经典台词"
+                      @click="handleOpenQuotesModal(movie)"
                     >
-                      <IconParkMessage class="h-4 w-4" />
+                      <IconParkMessage class="bw-icon-sm" />
                     </button>
                     <button
-                      class="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-full"
-                      @click="handleEditMovie(movie)"
                       v-tooltip="'编辑'"
+                      type="button"
+                      class="bw-action-btn"
+                      aria-label="编辑"
+                      @click="handleEditMovie(movie)"
                     >
-                      <IconParkEdit class="h-4 w-4" />
+                      <IconParkEdit class="bw-icon-sm" />
                     </button>
                   </div>
                 </td>
@@ -536,46 +593,263 @@ onMounted(() => {
       </Transition>
 
       <template #footer>
-        <VPagination
-          v-model:page="page"
-          v-model:size="size"
-          :total="total"
-          :size-options="[20, 30, 50, 100]"
-        />
+        <div class="bw-footer">
+          <VPagination
+            v-model:page="page"
+            v-model:size="size"
+            :total="total"
+            :size-options="[20, 30, 50, 100]"
+          />
+        </div>
       </template>
     </VCard>
   </div>
 </template>
 
-<style scoped lang="scss">
-.widefat * {
-  word-wrap: break-word;
-}
+<style scoped>
+@layer halo-plugins.bingeWatching {
+  @keyframes bingeWatching-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
-.widefat td {
-  vertical-align: top;
-}
+  .bw-header-icon {
+    margin-right: 0.5rem;
+    align-self: center;
+  }
 
-.widefat .poster {
-  width: 180px;
-  img {
+  .bw-btn-icon {
+    width: 100%;
+    height: 100%;
+  }
+
+  .bw-icon-sm {
+    width: 1rem;
+    height: 1rem;
+    display: block;
+  }
+
+  .bw-spin {
+    animation: bingeWatching-spin 1s linear infinite;
+    color: var(--ui-color-foreground);
+  }
+
+  .bw-page {
+    padding: var(--ui-page-padding-block, 1rem)
+      var(--ui-page-padding-inline, 1rem);
+  }
+
+  .bw-toolbar {
+    width: 100%;
+    background-color: var(--ui-color-surface-subtle);
+    padding: 0.75rem 1rem;
+  }
+
+  .bw-toolbar-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+  }
+
+  .bw-checkbox-wrap {
+    display: flex;
+    align-items: center;
+  }
+
+  .bw-checkbox {
+    width: 1rem;
+    height: 1rem;
+    border-radius: calc(var(--ui-radius, 6px) * 0.5);
+    border: 1px solid var(--ui-color-input);
+    accent-color: var(--ui-color-primary);
+    cursor: pointer;
+  }
+
+  .bw-toolbar-search {
+    display: flex;
+    flex: 1 1 200px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .bw-search-box {
+    width: 100%;
+    max-width: 20rem;
+  }
+
+  .bw-search-box :deep(.formkit-outer) {
+    margin-bottom: 0;
+  }
+
+  .bw-search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0 0.5rem;
+    border: none;
+    background: transparent;
+    color: var(--ui-color-foreground-muted);
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+
+  .bw-search-clear:hover {
+    color: var(--ui-color-foreground);
+  }
+
+  .bw-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.375rem;
+    border: none;
+    border-radius: var(--ui-radius, 6px);
+    background: transparent;
+    color: var(--ui-color-foreground-secondary);
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .bw-refresh-btn:hover {
+    background-color: var(--ui-color-surface-muted);
+    color: var(--ui-color-foreground);
+  }
+
+  .bw-table-wrap {
+    position: relative;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .bw-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    text-align: left;
+    color: var(--ui-color-foreground-secondary);
+  }
+
+  .bw-table thead {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: var(--ui-color-foreground-secondary);
+    background-color: var(--ui-color-surface-subtle);
+    border-bottom: 1px solid var(--ui-color-border);
+  }
+
+  .bw-th {
+    padding: 0.75rem 1rem;
+    font-weight: 500;
+    word-wrap: break-word;
+  }
+
+  .bw-th-content {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .bw-th-help {
+    gap: 0.25rem;
+  }
+
+  .bw-help-icon {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    color: var(--ui-color-foreground-muted);
+    cursor: help;
+  }
+
+  .bw-row {
+    border-bottom: 1px solid var(--ui-color-border);
+    transition: background-color 0.15s ease;
+  }
+
+  .bw-row:last-child {
+    border-bottom: none;
+  }
+
+  .bw-row:hover {
+    background-color: var(--ui-color-surface-hover);
+  }
+
+  .bw-td {
+    padding: 1rem;
+    vertical-align: top;
+    word-wrap: break-word;
+  }
+
+  .bw-td-name {
+    color: var(--ui-color-foreground);
+    font-weight: 500;
+  }
+
+  .bw-td-nowrap {
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bw-poster-cell {
+    width: 180px;
+  }
+
+  .bw-poster-img {
     max-width: 100px;
     max-height: 60px;
     object-fit: cover;
-    border-radius: 4px;
+    border-radius: calc(var(--ui-radius, 6px) * 0.67);
+    display: block;
+  }
+
+  .bw-new-seen {
+    color: var(--ui-color-info);
+    font-weight: 700;
+  }
+
+  .bw-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .bw-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--ui-color-foreground-secondary);
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .bw-action-btn:hover {
+    background-color: var(--ui-color-surface-muted);
+    color: var(--ui-color-foreground);
+  }
+
+  .bw-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
   }
 }
-
-.table-td {
-  text-align: left !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.text-yellow-likcc {
-  color: #1571fa !important;
-  font-weight: bold;
-}
-</style> 
-
+</style>

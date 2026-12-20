@@ -1,1 +1,4 @@
-8999999999999999999999999 
+declare module "*.svg" {
+  const src: string;
+  export default src;
+}

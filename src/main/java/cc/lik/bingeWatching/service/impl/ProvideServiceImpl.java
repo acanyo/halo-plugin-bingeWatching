@@ -1,19 +1,10 @@
 package cc.lik.bingeWatching.service.impl;
 
-import static run.halo.app.extension.index.query.QueryFactory.all;
-
 import cc.lik.bingeWatching.MovieQuery;
 import cc.lik.bingeWatching.entity.HandsomeMovie;
 import cc.lik.bingeWatching.service.FileAttachmentService;
 import cc.lik.bingeWatching.service.ProvideService;
 import cc.lik.bingeWatching.service.SettingConfigGetter;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -27,12 +18,16 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import run.halo.app.extension.ListOptions;
 import run.halo.app.extension.ListResult;
 import run.halo.app.extension.Metadata;
 import run.halo.app.extension.PageRequestImpl;
 import run.halo.app.extension.ReactiveExtensionClient;
-import run.halo.app.extension.router.selector.FieldSelector;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Slf4j
 @Service
@@ -42,22 +37,24 @@ public class ProvideServiceImpl implements ProvideService {
     private final WebClient.Builder webClientBuilder;
     private final SettingConfigGetter settingConfigGetter;
     private final FileAttachmentService fileAttachmentSvc;
-    
-    private final ObjectMapper objectMapper = JsonMapper.builder()
-            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .build();
 
+    private final JsonMapper objectMapper = JsonMapper.builder()
+        .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build();
 
     private static final List<String> REQUIRED_FIELDS = List.of(
-        "vod_name", "vod_en", "vod_pic", "vod_actor", "vod_lang", "vod_year", "vod_score", "vod_content", "type_name"
+        "vod_name", "vod_en", "vod_pic", "vod_actor", "vod_lang", "vod_year", "vod_score",
+        "vod_content", "type_name"
     );
 
     @Override
     public Mono<JsonNode> getProvideMovieList(String vodName) {
         return settingConfigGetter.getBasicConfig()
             .map(config -> {
-                String vod_URL = Boolean.TRUE.equals(config.getIsProxy()) ? config.getProxyHost() : "https://www.heimuer.tv";
+                String vod_URL = Boolean.TRUE.equals(config.getIsProxy())
+                    ? config.getProxyHost()
+                    : "https://www.heimuer.tv";
                 WebClient webClient = webClientBuilder.baseUrl(vod_URL).build();
                 String MOVIE_LIST_PATH = "/api.php/provide/vod/";
                 String uri = UriComponentsBuilder.fromPath(MOVIE_LIST_PATH)
@@ -77,7 +74,7 @@ public class ProvideServiceImpl implements ProvideService {
                             JsonNode jsonResponse = objectMapper.readTree(responseBody);
                             JsonNode listNode = jsonResponse.path("list");
                             ArrayNode filteredList = objectMapper.createArrayNode();
-                            
+
                             if (listNode.isArray()) {
                                 for (JsonNode movieNode : listNode) {
                                     boolean hasAnyRequiredField = false;
@@ -102,7 +99,7 @@ public class ProvideServiceImpl implements ProvideService {
                                     filteredList.add(filteredMovie);
                                 }
                             }
-                            
+
                             // 构建成功响应体
                             ObjectNode successResponse = objectMapper.createObjectNode();
                             successResponse.put("error", false);
@@ -113,11 +110,12 @@ public class ProvideServiceImpl implements ProvideService {
                         } catch (Exception e) {
                             ObjectNode errorNode = objectMapper.createObjectNode();
                             errorNode.put("error", true);
-                            errorNode.put("message", "获取电影列表失败: 响应内容不是有效的JSON格式 (Content-Type: text/html).");
+                            errorNode.put("message",
+                                "获取电影列表失败: 响应内容不是有效的JSON格式 (Content-Type: text/html).");
                             errorNode.put("errorType", e.getClass().getName());
                             errorNode.put("total", 0);
                             errorNode.set("data", objectMapper.createArrayNode());
-                            return Mono.just(errorNode);
+                            return Mono.just((JsonNode) errorNode);
                         }
                     }).onErrorResume(error -> {
                         ObjectNode errorNode = objectMapper.createObjectNode();
@@ -131,7 +129,7 @@ public class ProvideServiceImpl implements ProvideService {
                         errorNode.put("errorType", error.getClass().getName());
                         errorNode.put("total", 0);
                         errorNode.set("data", objectMapper.createArrayNode());
-                        return Mono.just(errorNode);
+                        return Mono.just((JsonNode) errorNode);
                     });
             })
             .defaultIfEmpty(Mono.error(new RuntimeException("无法获取基本配置")))
@@ -143,7 +141,7 @@ public class ProvideServiceImpl implements ProvideService {
         StringBuilder camelCase = new StringBuilder(parts[0]);
         for (int i = 1; i < parts.length; i++) {
             camelCase.append(parts[i].substring(0, 1).toUpperCase())
-                    .append(parts[i].substring(1));
+                .append(parts[i].substring(1));
         }
         return camelCase.toString();
     }
@@ -176,12 +174,14 @@ public class ProvideServiceImpl implements ProvideService {
                         return client.create(movie);
                     })
                     .onErrorResume(e -> {
-                        log.error("Failed to process image for movie: {}", movie.getSpec().getVodName());
+                        log.error("Failed to process image for movie: {}",
+                            movie.getSpec().getVodName());
                         return client.create(movie);
                     });
             })
             .then();
     }
+
     static Sort defaultSort() {
         return Sort.by("spec.newSeen").descending();
     }

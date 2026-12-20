@@ -1,26 +1,13 @@
 <script lang="ts" setup>
-import {Toast, VButton, VModal, VSpace} from "@halo-dev/components";
-import {computed, ref, watch} from "vue";
-import {FormKit} from "@formkit/vue";
-import {handsomeMovieApi} from "@/api";
-
-interface MovieInfo {
-  vodName: string;
-  vodPic: string;
-  vodActor: string;
-  vodLang: string;
-  vodYear: string;
-  vodScore: string;
-  vodContent: string;
-  typeName: string;
-  id: string;
-}
+import { Toast, VButton, VModal, VSpace } from "@halo-dev/components";
+import { computed, ref, watch } from "vue";
+import { handsomeMovieApi, type ProvideMovieInfo } from "@/api";
 
 interface FormState {
   vodName: string;
   updateCycle: string;
   seen: string;
-  selectedMovie: MovieInfo | null;
+  selectedMovie: ProvideMovieInfo | null;
 }
 
 const props = withDefaults(
@@ -29,7 +16,7 @@ const props = withDefaults(
   }>(),
   {
     visible: false,
-  }
+  },
 );
 
 const emit = defineEmits<{
@@ -41,30 +28,30 @@ const initialFormState: FormState = {
   vodName: "",
   updateCycle: "",
   seen: "",
-  selectedMovie: null
+  selectedMovie: null,
 };
 
 const updateCycleOptions = [
-  {label: '周一', value: '1'},
-  {label: '周二', value: '2'},
-  {label: '周三', value: '3'},
-  {label: '周四', value: '4'},
-  {label: '周五', value: '5'},
-  {label: '周六', value: '6'},
-  {label: '周日', value: '7'}
+  { label: "周一", value: "1" },
+  { label: "周二", value: "2" },
+  { label: "周三", value: "3" },
+  { label: "周四", value: "4" },
+  { label: "周五", value: "5" },
+  { label: "周六", value: "6" },
+  { label: "周日", value: "7" },
 ];
 
-const formState = ref<FormState>(initialFormState);
+const formState = ref<FormState>({ ...initialFormState });
 const saving = ref<boolean>(false);
 const formVisible = ref(false);
 const showMovieSelection = ref(false);
-const movieList = ref<MovieInfo[]>([]);
+const movieList = ref<ProvideMovieInfo[]>([]);
 const selectedMovies = ref<Set<string>>(new Set());
 
 const validationMessages = {
   required: (ctx: { name: string }) => `${ctx.name}不能为空`,
   number: () => "请输入正确的数字",
-  matches: () => "请输入正确的数字"
+  matches: () => "请输入正确的数字",
 } as const;
 
 const onVisibleChange = (visible: boolean) => {
@@ -75,7 +62,7 @@ const onVisibleChange = (visible: boolean) => {
 };
 
 const handleResetForm = () => {
-  formState.value = {...initialFormState};
+  formState.value = { ...initialFormState };
   showMovieSelection.value = false;
   movieList.value = [];
   selectedMovies.value.clear();
@@ -92,15 +79,14 @@ watch(
         handleResetForm();
       }, 200);
     }
-  }
+  },
 );
 
 const isFormValid = computed(() => {
-  if (!formState.value.vodName?.trim()) return false;
-  return true;
+  return !!formState.value.vodName?.trim();
 });
 
-const handleSelectMovie = (movie: MovieInfo & { id: string }) => {
+const handleSelectMovie = (movie: ProvideMovieInfo) => {
   const movieId = movie.id;
   if (selectedMovies.value.has(movieId)) {
     selectedMovies.value.delete(movieId);
@@ -117,29 +103,29 @@ const handleConfirmSelection = async () => {
 
   saving.value = true;
   try {
-    const selectedMovieList = movieList.value.filter(movie =>
-      selectedMovies.value.has(movie.id)
-    ).map(movie => ({
-      metadata: {
-        name: "",
-        generateName: "handsomemovie-",
-      },
-      spec: {
-        vodName: movie.vodName,
-        updateCycle: formState.value.updateCycle,
-        seen: formState.value.seen,
-        vodPic: movie.vodPic || "",
-        vodActor: movie.vodActor || "",
-        vodLang: movie.vodLang || "",
-        vodYear: movie.vodYear || "",
-        vodScore: movie.vodScore || "",
-        vodContent: movie.vodContent || "",
-        typeName: movie.typeName || "",
-        status: "观看中"
-      },
-      kind: "HandsomeMovie",
-      apiVersion: "api.bingewatching.lik.cc/v1alpha1",
-    }));
+    const selectedMovieList = movieList.value
+      .filter((movie) => selectedMovies.value.has(movie.id))
+      .map((movie) => ({
+        metadata: {
+          name: "",
+          generateName: "handsomemovie-",
+        },
+        spec: {
+          vodName: movie.vodName,
+          updateCycle: formState.value.updateCycle,
+          seen: formState.value.seen,
+          vodPic: movie.vodPic || "",
+          vodActor: movie.vodActor || "",
+          vodLang: movie.vodLang || "",
+          vodYear: movie.vodYear || "",
+          vodScore: movie.vodScore || "",
+          vodContent: movie.vodContent || "",
+          typeName: movie.typeName || "",
+          status: "观看中",
+        },
+        kind: "HandsomeMovie",
+        apiVersion: "bingewatching.lik.cc/v1alpha1",
+      }));
 
     await handsomeMovieApi.insertMovie(selectedMovieList);
     Toast.success(`成功同步 ${selectedMovies.value.size} 部影视`);
@@ -165,46 +151,44 @@ const handleSyncMovie = async () => {
 
   try {
     saving.value = true;
-    // 先获取影视信息
-    const response = await fetch(
-      `/apis/api.bingewatching.lik.cc/v1alpha1/movies/-/${encodeURIComponent(formState.value.vodName)}`
+    const result = await handsomeMovieApi.searchProvideMovies(
+      formState.value.vodName,
     );
-    const result = await response.json();
 
     if (result.error) {
-      Toast.error(`获取影视信息失败: ${result.message || '未知错误'}`);
+      Toast.error(`获取影视信息失败: ${result.message || "未知错误"}`);
       return;
     }
 
-    // 检查搜索结果数量
     if (result.total < 1) {
       Toast.warning("未找到匹配的影视信息，请检查名称是否正确");
       return;
     }
 
-    // 如果只有一个结果，直接创建
     if (result.total === 1) {
-      const movieData = [{
-        metadata: {
-          name: "",
-          generateName: "handsomemovie-",
+      const movieData = [
+        {
+          metadata: {
+            name: "",
+            generateName: "handsomemovie-",
+          },
+          spec: {
+            vodName: result.data[0].vodName,
+            updateCycle: formState.value.updateCycle,
+            seen: formState.value.seen,
+            vodPic: result.data[0].vodPic || "",
+            vodActor: result.data[0].vodActor || "",
+            vodLang: result.data[0].vodLang || "",
+            vodYear: result.data[0].vodYear || "",
+            vodScore: result.data[0].vodScore || "",
+            vodContent: result.data[0].vodContent || "",
+            typeName: result.data[0].typeName || "",
+            status: "观看中",
+          },
+          kind: "HandsomeMovie",
+          apiVersion: "bingewatching.lik.cc/v1alpha1",
         },
-        spec: {
-          vodName: result.data[0].vodName,
-          updateCycle: formState.value.updateCycle,
-          seen: formState.value.seen,
-          vodPic: result.data[0].vodPic || "",
-          vodActor: result.data[0].vodActor || "",
-          vodLang: result.data[0].vodLang || "",
-          vodYear: result.data[0].vodYear || "",
-          vodScore: result.data[0].vodScore || "",
-          vodContent: result.data[0].vodContent || "",
-          typeName: result.data[0].typeName || "",
-          status: "观看中"
-        },
-        kind: "HandsomeMovie",
-        apiVersion: "api.bingewatching.lik.cc/v1alpha1",
-      }];
+      ];
 
       try {
         await handsomeMovieApi.insertMovie(movieData);
@@ -215,7 +199,6 @@ const handleSyncMovie = async () => {
         Toast.error("同步失败");
       }
     } else {
-      // 如果有多个结果，显示选择弹窗
       movieList.value = result.data;
       showMovieSelection.value = true;
     }
@@ -240,11 +223,11 @@ const handleSyncMovie = async () => {
       id="movie-sync-form"
       name="movie-sync-form"
       type="form"
+      :actions="false"
       :config="{ validationVisibility: 'submit' }"
     >
-      <div class="likcc-form-container">
-        <div class="likcc-form-content">
-          <!-- 影视名称输入框 -->
+      <div class="bw-sync-form-container">
+        <div class="bw-sync-form-content">
           <FormKit
             v-model="formState.vodName"
             type="text"
@@ -256,7 +239,6 @@ const handleSyncMovie = async () => {
             help="输入准确的影视剧名称可以提高搜索成功率 如《不良人7》"
           />
 
-          <!-- 更新周期选择 -->
           <FormKit
             v-model="formState.updateCycle"
             type="select"
@@ -267,7 +249,6 @@ const handleSyncMovie = async () => {
             help="选择正确的更新周期有助于追踪最新剧集"
           />
 
-          <!-- 已看集数输入 -->
           <FormKit
             v-model="formState.seen"
             type="number"
@@ -285,12 +266,12 @@ const handleSyncMovie = async () => {
 
     <template #footer>
       <VSpace>
-        <VButton type="secondary" @click="onVisibleChange(false)">
+        <VButton color="default" @click="onVisibleChange(false)">
           取消
         </VButton>
         <VButton
           :loading="saving"
-          type="primary"
+          color="primary"
           :disabled="!isFormValid"
           @click="handleSyncMovie"
         >
@@ -300,43 +281,46 @@ const handleSyncMovie = async () => {
     </template>
   </VModal>
 
-  <!-- 影视选择弹窗 -->
   <VModal
     title="请选择影视"
     :visible="showMovieSelection"
     :width="1000"
-    @update:visible="(v: boolean) => showMovieSelection = v"
-    class="movie-selection-modal"
+    @update:visible="(v: boolean) => (showMovieSelection = v)"
   >
-    <div class="likcc-movie-grid">
+    <div class="bw-movie-grid">
       <div
         v-for="movie in movieList"
         :key="movie.id"
-        :class="['likcc-movie-item', { 'selected': selectedMovies.has(movie.id) }]"
+        :class="[
+          'bw-movie-item',
+          { 'bw-movie-item-selected': selectedMovies.has(movie.id) },
+        ]"
         @click="handleSelectMovie(movie)"
       >
-        <div class="likcc-movie-poster">
+        <div class="bw-movie-poster">
           <img
             :src="movie.vodPic"
             :alt="movie.vodName"
             loading="lazy"
-          >
+            referrerpolicy="no-referrer"
+          />
         </div>
-        <div class="likcc-movie-title">{{ movie.vodName }}</div>
+        <div class="bw-movie-title">{{ movie.vodName }}</div>
       </div>
     </div>
 
     <template #footer>
-      <div class="likcc-modal-footer">
-        <span class="likcc-selection-count" v-if="selectedMovies.size > 0">
+      <div class="bw-selection-footer">
+        <span v-if="selectedMovies.size > 0" class="bw-selection-count">
           已选择 {{ selectedMovies.size }} 部影视
         </span>
+        <span v-else />
         <VSpace>
-          <VButton type="secondary" @click="showMovieSelection = false">
+          <VButton color="default" @click="showMovieSelection = false">
             取消
           </VButton>
           <VButton
-            type="primary"
+            color="primary"
             :loading="saving"
             :disabled="selectedMovies.size === 0"
             @click="handleConfirmSelection"
@@ -349,117 +333,99 @@ const handleSyncMovie = async () => {
   </VModal>
 </template>
 
-<style scoped lang="scss">
-.likcc-form-container {
-  @apply px-3;
-}
-
-.likcc-form-content {
-  @apply space-y-4;
-
-  :deep(.formkit-outer) {
-    @apply bg-white rounded-lg p-3 border border-gray-100;
+<style scoped>
+@layer halo-plugins.bingeWatching {
+  .bw-sync-form-container {
+    padding: 0 0.25rem;
   }
 
-  :deep(.formkit-label) {
-    @apply text-sm font-medium text-gray-900 mb-1;
+  .bw-sync-form-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
   }
 
-  :deep(.formkit-help) {
-    @apply text-xs text-gray-600 mt-1;
+  .bw-sync-form-content :deep(.formkit-outer) {
+    background-color: var(--ui-color-surface-subtle);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-radius, 6px);
+    padding: 0.75rem;
   }
 
-  :deep(.formkit-description) {
-    @apply text-xs text-gray-500 mt-1;
+  .bw-movie-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 1rem;
+    padding: 1rem;
+    background-color: var(--ui-color-surface-subtle);
+    border-radius: var(--ui-radius, 6px);
+    max-height: 70vh;
+    overflow-y: auto;
   }
 
-  :deep(.formkit-input) {
-    @apply mt-1 block w-full rounded-md border-gray-300 shadow-sm
-    focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm;
-    height: 32px;
+  .bw-movie-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    padding: 0.25rem;
+    border-radius: var(--ui-radius, 6px);
+    transition: transform 0.2s ease;
   }
 
-  :deep(.formkit-select) {
-    @apply mt-1 block w-full rounded-md border-gray-300 shadow-sm
-    focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm;
-    height: 32px;
-  }
-}
-
-.likcc-movie-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px;
-  padding: 16px;
-  background: #f5f5f5;
-  max-height: 85vh;
-  overflow-y: auto;
-}
-
-.likcc-movie-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 8px;
-  transition: transform 0.2s;
-
-  &:hover {
+  .bw-movie-item:hover {
     transform: translateY(-2px);
   }
 
-  &.selected .likcc-movie-poster {
-    border-color: #ff4d4f;
-    border-width: 4px;
-    box-shadow: 0 0 0 2px #ff4d4f;
+  .bw-movie-poster {
+    width: 100%;
+    max-width: 160px;
+    aspect-ratio: 8 / 11;
+    border: 2px solid var(--ui-color-border-strong);
+    border-radius: var(--ui-radius, 6px);
+    overflow: hidden;
+    background-color: var(--ui-color-surface);
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
   }
-}
 
-.likcc-movie-poster {
-  width: 160px;
-  height: 220px;
-  border: 3px solid #d9d9d9;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #fff;
-  transition: all 0.2s;
+  .bw-movie-item-selected .bw-movie-poster {
+    border-color: var(--ui-color-primary);
+    box-shadow: 0 0 0 2px var(--ui-color-primary-soft);
+  }
 
-  img {
+  .bw-movie-poster img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
+  }
+
+  .bw-movie-title {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--ui-color-foreground);
+    text-align: center;
+    width: 100%;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bw-selection-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    gap: 1rem;
+  }
+
+  .bw-selection-count {
+    font-size: 0.875rem;
+    color: var(--ui-color-foreground-muted);
   }
 }
-
-.likcc-movie-title {
-  margin-top: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #333;
-  text-align: center;
-  width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.likcc-modal-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 20px;
-}
-
-.likcc-selection-count {
-  font-size: 14px;
-  color: #666;
-}
-
-.movie-selection-modal {
-  :deep(.modal-container) {
-    max-width: 1000px;
-    width: 90vw;
-  }
-}
-</style> 
+</style>

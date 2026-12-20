@@ -19,7 +19,7 @@ export function formatDatetime(date: string | Date | undefined | null): string {
 }
 
 export function timeAgo(
-  date: string | Date | number | undefined | null
+  date: string | Date | number | undefined | null,
 ): string {
   if (!date) {
     return "";
@@ -40,7 +40,9 @@ export function timeAgo(
   return timeAgo.format(new Date(date));
 }
 
-export function toDatetimeLocal(date: string | Date | undefined | null): string {
+export function toDatetimeLocal(
+  date: string | Date | undefined | null,
+): string {
   if (!date) {
     return "";
   }
@@ -53,4 +55,3 @@ export function toISOString(date: string | Date | undefined | null): string {
   }
   return dayjs(date).utc(false).toISOString();
 }
-

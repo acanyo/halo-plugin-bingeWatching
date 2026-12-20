@@ -1,11 +1,9 @@
 package cc.lik.bingeWatching.finders.impl;
 
 import static org.springframework.data.domain.Sort.Order.asc;
-import static run.halo.app.extension.index.query.QueryFactory.all;
-import static run.halo.app.extension.index.query.QueryFactory.and;
-import static run.halo.app.extension.index.query.QueryFactory.equal;
-import static run.halo.app.extension.index.query.QueryFactory.contains;
-import static run.halo.app.extension.index.query.QueryFactory.or;
+import static run.halo.app.extension.index.query.Queries.contains;
+import static run.halo.app.extension.index.query.Queries.equal;
+import static run.halo.app.extension.index.query.Queries.or;
 
 import cc.lik.bingeWatching.entity.HandsomeMovie;
 import cc.lik.bingeWatching.finders.HandsomeMovieFinder;
@@ -13,7 +11,6 @@ import cc.lik.bingeWatching.vo.HandsomeMovieVo;
 import jakarta.annotation.Nonnull;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.ObjectUtils;
 import org.springframework.data.domain.Sort;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -32,13 +29,10 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
 
     private final ReactiveExtensionClient client;
 
-
-
     @Override
     public Flux<HandsomeMovieVo> listAll() {
         var listOptions = new ListOptions();
-        var query = all();
-        listOptions.setFieldSelector(FieldSelector.of(query));
+        listOptions.setFieldSelector(FieldSelector.all());
         return client.listAll(HandsomeMovie.class, listOptions, defaultSort())
             .flatMap(this::getHandsomeMovieVo);
     }
@@ -49,12 +43,12 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
         return pageHandsomeMoviePost(null, pageRequest);
     }
 
-
     @Override
     public Mono<HandsomeMovieVo> getByName(String vodName) {
         return client.fetch(HandsomeMovie.class, vodName)
             .map(HandsomeMovieVo::from);
     }
+
     @Override
     public Flux<HandsomeMovieVo> getByMetadataName(String metadataName) {
         var listOptions = new ListOptions();
@@ -65,7 +59,7 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
     }
 
     @Override
-    public Mono<ListResult<HandsomeMovieVo>> listByName(Integer page, Integer size,String name) {
+    public Mono<ListResult<HandsomeMovieVo>> listByName(Integer page, Integer size, String name) {
         var query = equal("spec.name", name);
         var pageRequest = PageRequestImpl.of(pageNullSafe(page), sizeNullSafe(size), defaultSort());
         return pageHandsomeMoviePost(FieldSelector.of(query), pageRequest);
@@ -83,8 +77,10 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
         return client.listAll(HandsomeMovie.class, listOptions, defaultSort())
             .flatMap(this::getHandsomeMovieVo);
     }
+
     @Override
-    public  Mono<ListResult<HandsomeMovieVo>>  listFuzzySearchByName(Integer page, Integer size,String keyword) {
+    public Mono<ListResult<HandsomeMovieVo>> listFuzzySearchByName(Integer page, Integer size,
+        String keyword) {
         var listOptions = new ListOptions();
         var query = or(
             contains("spec.vodName", keyword),
@@ -97,15 +93,11 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
             pageRequest.getPageSize());
     }
 
-    private Mono<ListResult<HandsomeMovieVo>> pageHandsomeMoviePost(FieldSelector fieldSelector, PageRequest page){
+    private Mono<ListResult<HandsomeMovieVo>> pageHandsomeMoviePost(FieldSelector fieldSelector,
+        PageRequest page) {
         var listOptions = new ListOptions();
-        var query = all();
-        if (fieldSelector != null) {
-            query = and(query, fieldSelector.query());
-        }
-        listOptions.setFieldSelector(FieldSelector.of(query));
+        listOptions.setFieldSelector(fieldSelector != null ? fieldSelector : FieldSelector.all());
         return getListResultMono(listOptions, page, page.getPageNumber(), page.getPageSize());
-
     }
 
     private Mono<ListResult<HandsomeMovieVo>> getListResultMono(ListOptions listOptions,
@@ -139,12 +131,10 @@ public class HandsomeMovieFinderImpl implements HandsomeMovieFinder {
     }
 
     int pageNullSafe(Integer page) {
-        return ObjectUtils.defaultIfNull(page, 1);
+        return page != null ? page : 1;
     }
 
     int sizeNullSafe(Integer size) {
-        return ObjectUtils.defaultIfNull(size, 10);
+        return size != null ? size : 10;
     }
-
-
 }

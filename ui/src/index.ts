@@ -1,9 +1,13 @@
-import {definePlugin, type CommentSubjectRefResult, type CommentSubjectRefProvider } from "@halo-dev/console-shared";
+import {
+  definePlugin,
+  type CommentSubjectRefResult,
+  type CommentSubjectRefProvider,
+} from "@halo-dev/ui-shared";
 import BingeWatchingView from "./views/BingeWatching.vue";
-import {markRaw} from "vue";
-import MovieIcon from '~icons/icon-park-outline/movie';
+import { markRaw } from "vue";
+import MovieIcon from "~icons/icon-park-outline/movie";
 import type { Extension } from "@halo-dev/api-client";
-import {type HandsomeMovie} from "@/api/generated";
+import { type HandsomeMovie } from "@/api/generated";
 
 export default definePlugin({
   components: {},
@@ -34,8 +38,8 @@ export default definePlugin({
               searchable: true,
               permissions: ["plugin:bingewatching:view"],
             },
-          }
-        ]
+          },
+        ],
       },
     },
   ],
@@ -61,4 +65,3 @@ export default definePlugin({
     },
   },
 });
-

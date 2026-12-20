@@ -1,7 +1,6 @@
-import type {AxiosInstance} from "axios";
-import axios from "axios";
-import type {HandsomeMovie} from "./generated";
-import {consoleApiClient} from "@halo-dev/api-client";
+import type { AxiosInstance } from "axios";
+import { axiosInstance, consoleApiClient } from "@halo-dev/api-client";
+import type { HandsomeMovie } from "./generated";
 
 export interface Option {
   label: string;
@@ -13,6 +12,25 @@ export interface HandsomeMovieList {
   size: number;
   total: number;
   items: HandsomeMovie[];
+}
+
+export interface ProvideMovieInfo {
+  vodName: string;
+  vodPic: string;
+  vodActor: string;
+  vodLang: string;
+  vodYear: string;
+  vodScore: string;
+  vodContent: string;
+  typeName: string;
+  id: string;
+}
+
+export interface ProvideMovieSearchResult {
+  error: boolean;
+  message: string;
+  total: number;
+  data: ProvideMovieInfo[];
 }
 
 export class HandsomeMovieApi {
@@ -43,7 +61,7 @@ export class HandsomeMovieApi {
           sort: params?.sort?.[0],
           status: params?.type,
         },
-      }
+      },
     );
     return data;
   }
@@ -53,7 +71,7 @@ export class HandsomeMovieApi {
    */
   async getHandsomeMovie(name: string): Promise<HandsomeMovie> {
     const { data } = await this.axios.get(
-      `${this.baseUrl}/handsomemovies/${name}`
+      `${this.baseUrl}/handsomemovies/${name}`,
     );
     return data;
   }
@@ -61,10 +79,12 @@ export class HandsomeMovieApi {
   /**
    * 创建影视
    */
-  async createHandsomeMovie(handsomeMovie: HandsomeMovie): Promise<HandsomeMovie> {
+  async createHandsomeMovie(
+    handsomeMovie: HandsomeMovie,
+  ): Promise<HandsomeMovie> {
     const { data } = await this.axios.post(
       `${this.baseUrl}/handsomemovies`,
-      handsomeMovie
+      handsomeMovie,
     );
     return data;
   }
@@ -72,10 +92,13 @@ export class HandsomeMovieApi {
   /**
    * 更新影视
    */
-  async updateHandsomeMovie(name: string, handsomeMovie: HandsomeMovie): Promise<HandsomeMovie> {
+  async updateHandsomeMovie(
+    name: string,
+    handsomeMovie: HandsomeMovie,
+  ): Promise<HandsomeMovie> {
     const { data } = await this.axios.put(
       `${this.baseUrl}/handsomemovies/${name}`,
-      handsomeMovie
+      handsomeMovie,
     );
     return data;
   }
@@ -96,34 +119,50 @@ export class HandsomeMovieApi {
   }
 
   /**
+   * 搜索第三方影视信息
+   */
+  async searchProvideMovies(name: string): Promise<ProvideMovieSearchResult> {
+    const { data } = await this.axios.get<ProvideMovieSearchResult>(
+      `/apis/api.bingewatching.lik.cc/v1alpha1/movies/-/${encodeURIComponent(name)}`,
+    );
+    return data;
+  }
+
+  /**
    * 获取影视类型列表
    */
   async listHandsomeMovieStatus(): Promise<Option[]> {
     try {
-      const { data } = await consoleApiClient.plugin.plugin.fetchPluginConfig({
-        name: 'handsomemovies'
-      });
+      const { data } =
+        await consoleApiClient.plugin.plugin.fetchPluginJsonConfig({
+          name: "bingeWatching",
+        });
 
-      const { advanced } = data?.data ?? {};
-      const { listMovieStatus = [] } = advanced ? JSON.parse(advanced) : {};
+      const config = data as {
+        advanced?: string | { listMovieStatus?: string[] };
+      };
+      const advanced =
+        typeof config?.advanced === "string"
+          ? (JSON.parse(config.advanced) as { listMovieStatus?: string[] })
+          : config?.advanced;
+      const listMovieStatus = advanced?.listMovieStatus ?? [];
 
       return listMovieStatus.map((type: string) => ({
         label: type,
-        value: type
+        value: type,
       }));
     } catch (error) {
-      console.error("Failed to fetch handsomemovies config:", error);
+      console.error("Failed to fetch bingeWatching config:", error);
       return [];
     }
   }
 
-  insertMovie(movies: HandsomeMovie[]): Promise<void> {
-    return this.axios.post(
+  async insertMovie(movies: HandsomeMovie[]): Promise<void> {
+    await this.axios.post(
       `/apis/api.bingewatching.lik.cc/v1alpha1/movies/insert`,
-      movies
+      movies,
     );
   }
 }
 
-// 创建实例并导出
-export const handsomeMovieApi = new HandsomeMovieApi(axios.create()); 
+export const handsomeMovieApi = new HandsomeMovieApi(axiosInstance);

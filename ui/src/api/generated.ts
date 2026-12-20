@@ -50,11 +50,16 @@ export interface HandsomeMovieV1alpha1UcApi {
     type?: string;
     keyword?: string;
   }): Promise<{ data: ListResult<HandsomeMovie> }>;
-  
-  createHandsomeMovie(params: { handsomeMovie: HandsomeMovie }): Promise<{ data: HandsomeMovie }>;
-  
-  updateHandsomeMovie(params: { name: string; handsomeMovie: HandsomeMovie }): Promise<{ data: HandsomeMovie }>;
-  
+
+  createHandsomeMovie(params: {
+    handsomeMovie: HandsomeMovie;
+  }): Promise<{ data: HandsomeMovie }>;
+
+  updateHandsomeMovie(params: {
+    name: string;
+    handsomeMovie: HandsomeMovie;
+  }): Promise<{ data: HandsomeMovie }>;
+
   deleteHandsomeMovie(params: { name: string }): Promise<void>;
 }
 
@@ -71,4 +76,4 @@ declare module "@halo-dev/api-client" {
   interface UcApiClient {
     handsomeMovie: HandsomeMovieV1alpha1UcApi;
   }
-} 
+}

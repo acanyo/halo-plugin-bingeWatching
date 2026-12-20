@@ -1,12 +1,11 @@
 package cc.lik.bingeWatching;
 
-import static run.halo.app.extension.index.IndexAttributeFactory.simpleAttribute;
-
 import cc.lik.bingeWatching.entity.HandsomeMovie;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 import run.halo.app.extension.Scheme;
 import run.halo.app.extension.SchemeManager;
-import run.halo.app.extension.index.IndexSpec;
+import run.halo.app.extension.index.IndexSpecs;
 import run.halo.app.plugin.BasePlugin;
 import run.halo.app.plugin.PluginContext;
 
@@ -21,6 +20,7 @@ import run.halo.app.plugin.PluginContext;
 @Component
 public class BingeWatchingPlugin extends BasePlugin {
     private final SchemeManager schemeManager;
+
     public BingeWatchingPlugin(PluginContext pluginContext, SchemeManager schemeManager) {
         super(pluginContext);
         this.schemeManager = schemeManager;
@@ -29,36 +29,32 @@ public class BingeWatchingPlugin extends BasePlugin {
     @Override
     public void start() {
         schemeManager.register(HandsomeMovie.class, indexSpecs -> {
-            indexSpecs.add(new IndexSpec()
-                .setName("spec.vodName")
-                .setIndexFunc(
-                    simpleAttribute(HandsomeMovie.class,
-                        movie -> movie.getSpec().getVodName())));
-            indexSpecs.add(new IndexSpec()
-                .setName("spec.vodEn")
-                .setIndexFunc(
-                    simpleAttribute(HandsomeMovie.class,
-                        movie -> movie.getSpec().getVodEn())));
-            indexSpecs.add(new IndexSpec()
-                .setName("spec.status")
-                .setIndexFunc(
-                    simpleAttribute(HandsomeMovie.class,
-                        movie -> movie.getSpec().getStatus())));
-            indexSpecs.add(new IndexSpec()
-                .setName("spec.newSeen")
-                .setIndexFunc(
-                    simpleAttribute(HandsomeMovie.class,
-                        movie -> movie.getSpec().getNewSeen())));
-            indexSpecs.add(new IndexSpec()
-                .setName("spec.vodContent")
-                .setIndexFunc(
-                    simpleAttribute(HandsomeMovie.class,
-                        movie -> movie.getSpec().getVodContent())));
+            indexSpecs.add(IndexSpecs.<HandsomeMovie, String>single("spec.vodName", String.class)
+                .indexFunc(movie -> Optional.ofNullable(movie.getSpec())
+                    .map(HandsomeMovie.HandsomeMovieSpec::getVodName)
+                    .orElse(null)));
+            indexSpecs.add(IndexSpecs.<HandsomeMovie, String>single("spec.vodEn", String.class)
+                .indexFunc(movie -> Optional.ofNullable(movie.getSpec())
+                    .map(HandsomeMovie.HandsomeMovieSpec::getVodEn)
+                    .orElse(null)));
+            indexSpecs.add(IndexSpecs.<HandsomeMovie, String>single("spec.status", String.class)
+                .indexFunc(movie -> Optional.ofNullable(movie.getSpec())
+                    .map(HandsomeMovie.HandsomeMovieSpec::getStatus)
+                    .orElse(null)));
+            indexSpecs.add(IndexSpecs.<HandsomeMovie, String>single("spec.newSeen", String.class)
+                .indexFunc(movie -> Optional.ofNullable(movie.getSpec())
+                    .map(HandsomeMovie.HandsomeMovieSpec::getNewSeen)
+                    .orElse(null)));
+            indexSpecs.add(IndexSpecs.<HandsomeMovie, String>single("spec.vodContent", String.class)
+                .indexFunc(movie -> Optional.ofNullable(movie.getSpec())
+                    .map(HandsomeMovie.HandsomeMovieSpec::getVodContent)
+                    .orElse(null)));
         });
     }
 
     @Override
     public void stop() {
-        schemeManager.unregister(Scheme.buildFromType(HandsomeMovie.class));
+        Scheme scheme = schemeManager.get(HandsomeMovie.class);
+        schemeManager.unregister(scheme);
     }
 }
